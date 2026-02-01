@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>谁是卧底 2.1 完整版</title>
+<style>
+body { font-family: Arial, sans-serif; background:#fff; color:#000; display:flex; flex-direction:column; align-items:center; margin:0; padding:20px;}
+h1 { text-align:center; margin-bottom:10px; }
+label { margin:5px; display:block; }
+textarea { width:90%; max-width:400px; }
+button { margin:5px; padding:10px 20px; font-size:16px; }
+#playerCard { margin-top:20px; font-size:24px; text-align:center; min-height:50px; }
+#voteSection { display:none; margin-top:20px; }
+#voteList { margin-top:10px; display:flex; flex-wrap:wrap; justify-content:center; }
+.timer { font-size:20px; margin-top:10px; }
+.out { color:red; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<h1>谁是卧底 2.1 完整版</h1>
+
+<div>
+  <label>玩家数量: <input type="number" id="playerCount" value="6" min="3" max="20"></label>
+  <label>卧底数量: <input type="number" id="undercoverCount" value="1" min="1" max="5"></label>
+  <label>描述时间(秒): <input type="number" id="timerSec" value="60" min="10" max="300"></label>
+</div>
+<div>
+  <label>词库（每行一个词，第一行平民词，第二行卧底词，可选第三行白板/特殊阵营）</label>
+  <textarea id="wordList" rows="6">苹果
+香蕉
+空白</textarea>
+</div>
+<div>
+  <button onclick="startGame()">开始游戏</button>
+  <button onclick="exportWords()">导出词库 JSON</button>
+  <input type="file" id="importFile" style="display:none;" onchange="importWords(event)">
+  <button onclick="document.getElementById('importFile').click()">导入词库 JSON</button>
+</div>
+
+<div id="playerCard"></div>
+
+<div id="voteSection">
+  <p>投票：点击你要出局的玩家</p >
+  <div id="voteList"></div>
+</div>
+
+<div class="timer" id="timerDisplay"></div>
+<button id="nextPlayerBtn" style="display:none;" onclick="nextPlayer()">下一位玩家</button>
+<button id="revealBtn" style="display:none;" onclick="reveal()">揭晓身份</button>
+
+<script>
+let players=[], currentPlayer=0, totalPlayers=0, undercovers=0, words=[], timer, remainingTime;
+
+function startGame(){
+    totalPlayers=parseInt(document.getElementById('playerCount').value);
+    undercovers=parseInt(document.getElementById('undercoverCount').value);
+    words=document.getElementById('wordList').value.split("\n").map(w=>w.trim()).filter(w=>w);
+
+    if(words.length<2){ alert("请至少输入平民词和卧底词"); return; }
+    if(undercovers>=totalPlayers){ alert("卧底数量必须小于玩家数量"); return; }
+
+    // 分配身份
+    players=[];
+    for(let i=0;i<totalPlayers;i++) players.push({role:'平民', word:words[0], votes:0, alive:true});
+    for(let i=0;i<undercovers;i++){
+        let idx=Math.floor(Math.random()*totalPlayers);
+        while(players[idx].role==='卧底') idx=Math.floor(Math.random()*totalPlayers);
+        players[idx].role='卧底';
+        players[idx].word=words[1];
+    }
+    // 可选第三行白板/特殊阵营
+    if(words[2]){
+        let idx=Math.floor(Math.random()*totalPlayers);
+        players[idx].role='白板';
+        players[idx].word=words[2];
+    }
+
+    currentPlayer=0;
+    document.getElementById('nextPlayerBtn').style.display='inline';
+    document.getElementById('voteSection').style.display='none';
+    showPlayer();
+}
+
+function showPlayer(){
+    stopTimer();
+    document.getElementById('playerCard').innerHTML="玩家 "+(currentPlayer+1)+" 的词:<br><b>"+players[currentPlayer].word+"</b>";
+    startTimer();
+}
+
+function nextPlayer(){
+    stopTimer();
+    currentPlayer++;
+    if(currentPlayer>=players.length){
+        document.getElementById('nextPlayerBtn').style.display='none';
+        document.getElementById('voteSection').style.display='block';
+        document.getElementById('playerCard').innerHTML="全部玩家已查看词语，开始投票";
+        setupVoting();
+    } else {
+        // 跳过已经出局玩家
+        while(currentPlayer<players.length && !players[currentPlayer].alive) currentPlayer++;
+        if(currentPlayer>=players.length){
+            document.getElementById('nextPlayerBtn').style.display='none';
+            document.getElementById('voteSection').style.display='block';
+            document.getElementById('playerCard').innerHTML="全部玩家已查看词语，开始投票";
+            setupVoting();
+        } else showPlayer();
+    }
+}
+
+function setupVoting(){
+    let voteHTML="";
+    players.forEach((p,i)=>{
+        if(p.alive) voteHTML+="<button onclick='vote("+i+")'>玩家 "+(i+1)+"</button> ";
+    });
+    document.getElementById('voteList').innerHTML=voteHTML;
+}
+
+function vote(idx){
+    players[idx].votes++;
+    alert("投票成功！");
+}
+
+function countVotes(){
+    let maxVotes=0, outPlayers=[];
+    players.forEach((p,i)=>{
+        if(p.alive){
+            if(p.votes>maxVotes){ maxVotes=p.votes; outPlayers=[i]; }
+            else if(p.votes===maxVotes) outPlayers.push(i);
+        }
+    });
+    // 出局玩家标记
+    outPlayers.forEach(i=>{ players[i].alive=false; });
+    alert("出局玩家: "+outPlayers.map(i=>"玩家 "+(i+1)).join(", "));
+    currentPlayer=0;
+    document.getElementById('voteSection').style.display='none';
+    nextRoundCheck();
+}
+
+function nextRoundCheck(){
+    let alivePlayers=players.filter(p=>p.alive);
+    let aliveUndercovers=alivePlayers.filter(p=>p.role==='卧底');
+    let aliveCivilians=alivePlayers.filter(p=>p.role==='平民');
+    if(aliveUndercovers.length===0){
+        alert("平民获胜！");
+        reveal();
+        return;
+    }
+    if(aliveUndercovers.length>=aliveCivilians.length){
+        alert("卧底获胜！");
+        reveal();
+        return;
+    }
+    document.getElementById('playerCard').innerHTML="下一轮开始，玩家 "+(currentPlayer+1)+" 查看词语";
+    document.getElementById('nextPlayerBtn').style.display='inline';
+}
+
+function reveal(){
+    let result="";
+    players.forEach((p,i)=>{
+        result+="玩家 "+(i+1)+"："+p.role+"，词："+p.word+"<br>";
+    });
+    document.getElementById('playerCard').innerHTML=result;
+    document.getElementById('voteSection').style.display='none';
+    document.getElementById('revealBtn').style.display='none';
+}
+
+// 倒计时
+function startTimer(){
+    remainingTime=parseInt(document.getElementById('timerSec').value);
+    document.getElementById('timerDisplay').innerText="剩余时间: "+remainingTime+" 秒";
+    timer=setInterval(()=>{
+        remainingTime--;
+        document.getElementById('timerDisplay').innerText="剩余时间: "+remainingTime+" 秒";
+        if(remainingTime<=0) stopTimer();
+    },1000);
+}
+function stopTimer(){ clearInterval(timer); }
+
+// 词库导出/导入
+function exportWords(){
+    let data=words.join("\n");
+    let blob = new Blob([data], {type: "text/plain;charset=utf-8"});
+    let a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download="wordlist.txt";
+    a.click();
+}
+function importWords(e){
+    let file=e.target.files[0];
+    let reader=new FileReader();
+    reader.onload=function(ev){
+        document.getElementById('wordList').value=ev.target.result;
+        alert("导入成功！");
+    };
+    reader.readAsText(file);
+}
+</script>
+
+</body>
+</html>
